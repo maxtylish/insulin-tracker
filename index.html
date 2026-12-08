@@ -590,6 +590,17 @@
     .bg-badge.high    { background: var(--danger-bg); color: var(--danger); }
     .bg-badge.low     { background: var(--low-bg);    color: var(--low);    }
 
+    .corr-stale{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:5px;padding:5px 8px;
+  border-radius:7px;background:#fef2f2;color:#b91c1c;font-size:.7rem;line-height:1.5;}
+.corr-stale-btn{margin-left:auto;padding:3px 10px;border-radius:6px;border:none;background:#b91c1c;
+  color:#fff;font-size:.7rem;font-weight:700;cursor:pointer;white-space:nowrap;}
+.corr-stale-nocgm{font-size:.66rem;}
+.corr-sugg-stale{opacity:.72;}
+.corr-sugg-stale .corr-sugg-dose{color:var(--text-muted,#94a3b8);}
+.corr-sugg-stale .corr-sugg-meta{color:#b91c1c;font-weight:700;}
+.corr-sugg-stale .corr-fill-btn{opacity:.4;pointer-events:none;}
+    .bg-trend{margin-left:5px;font-size:.92rem;font-weight:800;color:#0369a1;vertical-align:middle;}
+.corr-trend{margin-left:4px;font-size:.9rem;font-weight:800;color:#0369a1;}
     .cgm-fill-btn {
   position: absolute;
   right: 34px;
@@ -4412,6 +4423,57 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.83.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.83.0</span>
+          <span class="cl-date">2026-12-08</span>
+          <span class="cl-tag">錯誤修正</span>
+        </div>
+        <ul class="cl-list">
+          <li>【同步】帳號 ID 固定為 bawang，兩支手機一定寫進同一個帳號。修正 11/7 起太太手機儲存被清空後，App 安靜地改寫進隨機帳號 tmp-89x8ybz3，兩邊互相看不到補打與用餐紀錄的問題</li>
+          <li>【同步】不再自動產生 tmp- 隨機帳號。手機資料被清掉後，打開仍然是 bawang，紀錄直接從雲端載回</li>
+          <li>【資料安全】原本用別的帳號的手機，第一次開新版會丟棄舊的本機快取並從雲端重新載入，避免舊快取裡的空白時段蓋掉 bawang 的真實紀錄（tmp 帳號的資料已於 12/8 人工併回）</li>
+          <li>【資料安全】停用「修改帳號 ID」。舊版此功能會以本機資料整天覆蓋目標帳號，不合併也不留歷史快照</li>
+          <li>【資料安全】啟動時向瀏覽器申請永久保存（navigator.storage.persist），降低系統自動清除本機資料的機率</li>
+        </ul>
+      </div>
+
+      <!-- v2.82.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.82.0</span>
+          <span class="cl-date">2026-11-30</span>
+          <span class="cl-tag">功能新增</span>
+        </div>
+        <ul class="cl-list">
+          <li>【血糖紀錄】血糖從 CGM 帶入時，一併記下當下的趨勢箭頭（↑↑ ↑ ↗ → ↘ ↓ ↓↓）並存進紀錄。事後回看才知道當時血糖是往上衝還是正在掉——同樣的 250，上升中和下降中是兩回事</li>
+          <li>【計算劑量】按「帶入紀錄表」時，血糖數值與趨勢箭頭一起帶進餐段紀錄，不會只留下數字</li>
+          <li>【補打】補打列從 CGM 帶入、或按「改用目前 N」時，同樣記下趨勢箭頭</li>
+          <li>【顯示】箭頭顯示在今日記錄的血糖徽章旁與歷史紀錄的血糖數值旁</li>
+          <li>【防誤植】箭頭會記住它屬於哪一個血糖值。手動把數字改掉後箭頭自動失效，不會把舊趨勢掛到新數值上；改回原值則恢復</li>
+          <li>【防誤植】CGM 已過期（超過 15 分鐘）或來源沒有趨勢資料時不記箭頭，寧可空白也不給錯的方向</li>
+          <li>【相容】趨勢<strong>刻意不納入</strong> v2.75.0 的 _periodSameContent 內容比對。血糖沒變就不該因為箭頭而蓋上新的 _ts，否則跨裝置互蓋的問題會回來</li>
+        </ul>
+      </div>
+
+      <!-- v2.81.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.81.0</span>
+          <span class="cl-date">2026-11-30</span>
+          <span class="cl-tag">修正</span>
+        </div>
+        <ul class="cl-list">
+          <li>【重大／劑量安全】補打列若顯示的是稍早存下來的血糖，不再計算建議劑量。先前情境：凌晨 00:22 記錄的血糖 282 仍留在補打列，當下 CGM 已是 369，畫面同時出現「緊急高血糖 369」與「建議補打 1 單位（依 282 計算）」，急著處理時極易照著舊數字施打</li>
+          <li>【補打】血糖欄位有值時自動帶入不會覆蓋（原有且正確的行為），但先前沒有任何提示說明該數值的時間點。現在超過 30 分鐘的紀錄會在欄位下方標示「此血糖是 HH:MM 的紀錄（N 前）」</li>
+          <li>【補打】提示列提供「改用目前 N」一鍵更新血糖與時間並重算；CGM 無新資料時改提示「請量指尖血後手動更新」</li>
+          <li>【補打】過期狀態下建議劑量顯示「--」、「帶入」鈕停用，避免誤帶入依舊血糖算出的劑量</li>
+          <li>【補打】「CGM 已過期，未計入趨勢」改為每分鐘重算，不再停在該列渲染當下的狀態</li>
+          <li>【補打】僅在檢視當天時判定；歷史日期與未填時間的列不顯示提示</li>
+        </ul>
+      </div>
+
       <!-- v2.80.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -7364,6 +7426,10 @@ let iobChart = null;
 // ══════════════════════════════════════════
 let sbClient = null;
 let currentUserId = null;
+// v2.83.0: 全家共用單一帳號。帳號 ID 固定寫死，不再從 localStorage／cookie 讀取，
+// 也不再自動產生 tmp-xxxx 隨機帳號（2026-11-07 太太手機儲存被清空後，
+// 安靜地寫進 tmp-89x8ybz3 整整一個月，兩支手機互相看不到對方的紀錄）。
+const FIXED_USER_ID = 'bawang';
 let allDataCache = {};
 
 function setSyncBadge(msg, cls) {
@@ -7390,17 +7456,21 @@ function initSupabase() {
       setCookie('sb_key', key, 365);
     } catch(e) { sbClient = null; }
   }
-  // User ID — stored in both localStorage AND cookie for Android persistence
-  currentUserId = localStorage.getItem('user_id') || getCookie('insulin_uid');
-  if (!currentUserId) {
-    // v2.75.0: 帳號 ID 只存在 localStorage + cookie，沒有任何認證。
-    // 兩者都掉了（清網站資料／iOS 儲存清除／換瀏覽器）就會生一個新的隨機 ID，
-    // 舊版是安靜地開一個全新空帳號，使用者只會看到「資料全不見了」。
-    // 改成記錄旗標，等 UI 起來後明確警告，不要讓人以為資料真的消失。
-    currentUserId = 'tmp-' + Math.random().toString(36).slice(2,10);
-    _uidWasReset = true;
+  // v2.83.0: 帳號固定為 FIXED_USER_ID。
+  // 若這台裝置之前存的是別的帳號（例如儲存被清後自動產生的 tmp-xxxx），
+  // 本機快取屬於那個帳號：裡面「空白但 _ts 較新」的時段，合併時會把 bawang 的
+  // 真實紀錄蓋成空白。所以整份丟棄，改由 loadFromCloud() 從雲端重新載入。
+  // 舊帳號在雲端的資料不刪除，需要時可人工併回。
+  var _prevUid = localStorage.getItem('user_id') || getCookie('insulin_uid');
+  if (_prevUid && _prevUid !== FIXED_USER_ID) {
+    localStorage.removeItem('insulin_records');
+    allDataCache = {};
+    _uidWasSwitched = _prevUid;
   }
+  currentUserId = FIXED_USER_ID;
   saveUserId(currentUserId);
+  // v2.83.0: 向瀏覽器申請永久保存，降低系統空間不足時自動清掉本機資料的機率
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch(e) {}
   // Load local cache first
   try { allDataCache = JSON.parse(localStorage.getItem('insulin_records') || '{}'); }
   catch { allDataCache = {}; }
@@ -9165,6 +9235,7 @@ async function autoFillBGFromCGM(periodId, force) {
   if (entry && entry.sgv) {
     bgEl.value = Math.round(entry.sgv);
     onBGInput(periodId);
+    bgTrendSet(bgEl, cgmFresh(entry));   // 過期的不記箭頭
   }
 }
 
@@ -9669,6 +9740,41 @@ function buildPeriodCards() {
   container.innerHTML = html;  // single DOM write — preserves all onclick handlers
 }
 
+/* ── 血糖趨勢箭頭（v2.82.0）──
+   血糖從 CGM 帶入時一併記下當下的趨勢箭頭，存進紀錄。
+   trendFor 記住箭頭屬於哪一個血糖值：使用者手動改數字後兩者不符，
+   箭頭自動失效，不會把舊趨勢掛到新數值上。 */
+function bgTrendArrow(entry) {
+  if (!entry || entry.direction == null) return '';
+  return (typeof NS_TREND !== 'undefined' && NS_TREND[entry.direction]) || '';
+}
+function bgTrendSet(el, entry) {
+  if (!el || !el.dataset) return;
+  var a = bgTrendArrow(entry);
+  if (a) { el.dataset.trend = a; el.dataset.trendFor = String(el.value); }
+  else   { delete el.dataset.trend; delete el.dataset.trendFor; }
+  bgTrendRefreshBadge(el);
+}
+function bgTrendGet(el) {
+  if (!el || !el.dataset) return '';
+  return (el.dataset.trend && el.dataset.trendFor === String(el.value)) ? el.dataset.trend : '';
+}
+function bgTrendRestore(el, bg, trend) {
+  if (!el || !el.dataset) return;
+  if (trend) { el.dataset.trend = trend; el.dataset.trendFor = String(bg == null ? '' : bg); }
+  else       { delete el.dataset.trend; delete el.dataset.trendFor; }
+}
+function bgTrendCopy(fromEl, toEl) {
+  if (!fromEl || !toEl) return;
+  bgTrendRestore(toEl, toEl.value, bgTrendGet(fromEl));
+}
+// 餐段血糖欄位 → 重繪旁邊的徽章（箭頭顯示在徽章後面）
+function bgTrendRefreshBadge(el) {
+  if (!el || !el.id || !/-bg$/.test(el.id)) return;
+  var pid = el.id.slice(0, -3);
+  if (document.getElementById(pid + '-bg-badge')) onBGInput(pid);
+}
+
 function onBGInput(periodId) {
   const input = document.getElementById(periodId + '-bg');
   const badge = document.getElementById(periodId + '-bg-badge');
@@ -9682,6 +9788,8 @@ function onBGInput(periodId) {
     input.classList.add('bg-' + result.cls);
     badge.innerHTML = `<span class="bg-badge ${result.cls}">${result.label}</span>`;
   }
+  var _tr = bgTrendGet(input);
+  if (_tr) badge.innerHTML += '<span class="bg-trend" title="帶入當下的 CGM 趨勢">' + _tr + '</span>';
 }
 
 function onSiteChange(periodId) {
@@ -9809,6 +9917,7 @@ function loadDayData() {
     // Time is auto-filled by autoFillTime() only when user focuses BG/insulin.
     document.getElementById(p.id + '-time').value    = rec.time    || '';
     document.getElementById(p.id + '-bg').value      = rec.bg      || '';
+    bgTrendRestore(document.getElementById(p.id + '-bg'), rec.bg, rec.trend);
     // v2.71.0: 移除睡前硬編預設 3 U。這個「顯示用」預設值會被 saveDayData() 當成
     // 真實輸入寫進紀錄 —— 8 月起基礎劑量已改 3.5 U，雲端卻留下 12 筆假的 3 U
     // （全部沒有時間、沒有血糖）。改由下方常用劑量 chip 一鍵帶入，帶入時會自動補時間。
@@ -9852,6 +9961,7 @@ function savePeriod(periodId) {
   const all = getAllData();
 
   const bg      = document.getElementById(periodId + '-bg').value;
+  const trend   = bgTrendGet(document.getElementById(periodId + '-bg'));
   const insulin = document.getElementById(periodId + '-insulin').value;
   const note    = document.getElementById(periodId + '-note').value;
   const time    = document.getElementById(periodId + '-time').value;
@@ -9878,7 +9988,7 @@ function savePeriod(periodId) {
   }
   all[date][periodId] = _stampTs({
     time: (bg || insulin) ? (time || getNowTime()) : time,
-    bg: bg, insulin: insulin, note: note, site: site
+    bg: bg, insulin: insulin, note: note, site: site, trend: trend
   }, _prevRec);
 
   setAllData(all);
@@ -9943,6 +10053,9 @@ function saveDayData() {
     all[date][p.id] = _stampTs({
       time:    (bg || insulin) ? (time || getNowTime()) : time,
       bg: bg, insulin: insulin, note: note, site: site,
+      // v2.82.0：趨勢箭頭隨血糖一起存。刻意不納入 _periodSameContent（v2.75.0），
+      // 血糖沒變就不該因為箭頭而蓋新 _ts，否則跨裝置互蓋的問題會回來
+      trend: bgTrendGet(document.getElementById(p.id + '-bg')),
     }, existing);
   });
 
@@ -10054,7 +10167,7 @@ function renderHistory() {
         <div class="history-row" style="grid-template-columns:60px 1fr 1fr 56px 50px">
           <span class="period-label">${p.icon} ${p.label}</span>
           <span class="bg-val ${!rec.bg ? 'empty' : ''}" style="${bgStyle}">
-            ${rec.bg ? rec.bg + '<small style="font-weight:400"> mg/dL</small>' : '—'}
+            ${rec.bg ? rec.bg + (rec.trend ? ' <span class="bg-trend">' + rec.trend + '</span>' : '') + '<small style="font-weight:400"> mg/dL</small>' : '—'}
             ${carbBadge}
           </span>
           <span class="insulin-val ${!rec.insulin ? 'empty' : ''}">
@@ -11699,10 +11812,20 @@ function updateCorrSuggestion(idx) {
   var targetOverride = targetEl ? parseFloat(targetEl.value) : NaN;
   if (isNaN(targetOverride)) targetOverride = null;
   var sug = calcCorrectionSuggestion(bgEl.value, targetOverride);
+  var staleEl = document.getElementById('corr-stale-' + idx);
+  if (staleEl) staleEl.innerHTML = corrStaleHTML(idx);
   if (sug === null) { boxEl.style.display = 'none'; return; }
   boxEl.style.display = 'flex';
-  if (doseEl) doseEl.textContent = sug;
-  if (metaEl) metaEl.textContent = corrSuggMeta(targetOverride);
+  // v2.81.0：血糖過期就不給建議劑量。用舊血糖算出來的數字比沒有數字更危險
+  if (corrIsStale(idx)) {
+    boxEl.classList.add('corr-sugg-stale');
+    if (doseEl) doseEl.textContent = '--';
+    if (metaEl) metaEl.textContent = '血糖為 ' + _fmtTimeAgo(corrBGAgeMin(idx)) + '的紀錄，請先更新血糖';
+  } else {
+    boxEl.classList.remove('corr-sugg-stale');
+    if (doseEl) doseEl.textContent = sug;
+    if (metaEl) metaEl.textContent = corrSuggMeta(targetOverride);
+  }
 }
 
 function fillCorrDose(idx) {
@@ -11742,6 +11865,56 @@ function updateAllCorrTimers() {
     el.className     = 'corr-timer-row ' + info.cls;
     el.style.display = 'block';
   });
+  // v2.81.0：同步重算每一列的過期狀態與 CGM 趨勢文字，
+  // 不讓它停在這一列當初渲染的那一刻
+  document.querySelectorAll('[id^="corrections-row-"]').forEach(function(row) {
+    var m = /^corrections-row-(\d+)$/.exec(row.id);
+    if (m && typeof updateCorrSuggestion === 'function') updateCorrSuggestion(parseInt(m[1], 10));
+  });
+}
+
+/* ── 補打列的血糖新鮮度（v2.81.0）──
+   補打列可能是稍早存下來的紀錄，欄位有值時自動帶入不會覆蓋，
+   舊血糖會算出偏離當下狀況的建議劑量。此處以該列的「時間」欄判定。 */
+var CORR_BG_STALE_MIN = 30;
+function corrBGAgeMin(idx) {
+  var dEl = document.getElementById('todayDate');
+  if (!dEl || dEl.value !== todayStr()) return null;      // 非今天不判定
+  var tEl = document.querySelector('#corrections-row-' + idx + ' [data-field="time"]');
+  var m = tEl && /^(\d{1,2}):(\d{2})$/.exec(tEl.value || '');
+  if (!m) return null;
+  var now = new Date(), rec = new Date(now);
+  rec.setHours(parseInt(m[1], 10), parseInt(m[2], 10), 0, 0);
+  var diff = Math.round((now - rec) / 60000);
+  return diff < 0 ? null : diff;                           // 未來時間不判定
+}
+function corrIsStale(idx) {
+  var a = corrBGAgeMin(idx);
+  return a != null && a >= CORR_BG_STALE_MIN;
+}
+function corrStaleHTML(idx) {
+  if (!corrIsStale(idx)) return '';
+  var tEl = document.querySelector('#corrections-row-' + idx + ' [data-field="time"]');
+  var age = corrBGAgeMin(idx);
+  var c = (typeof cgmFresh === 'function') ? cgmFresh() : null;
+  return '<div class="corr-stale">&#9888; 此血糖是 ' + ((tEl && tEl.value) || '稍早') + ' 的紀錄（'
+    + _fmtTimeAgo(age) + '）'
+    + (c ? '<button type="button" class="corr-stale-btn" onclick="corrUseNowBG(' + idx + ')">改用目前 '
+           + Math.round(c.sgv) + '</button>'
+         : '<span class="corr-stale-nocgm">CGM 無新資料，請量指尖血後手動更新</span>')
+    + '</div>';
+}
+function corrUseNowBG(idx) {
+  var c = (typeof cgmFresh === 'function') ? cgmFresh() : null;
+  if (!c || !c.sgv) return;
+  var bgEl = document.querySelector('#corrections-row-' + idx + ' [data-field="bg"]');
+  var tEl  = document.querySelector('#corrections-row-' + idx + ' [data-field="time"]');
+  if (!bgEl) return;
+  bgEl.value = Math.round(c.sgv);
+  if (tEl) tEl.value = getNowTime();
+  corrSetTrend(idx, c);
+  updateCorrSuggestion(idx);
+  if (typeof showToast === 'function') showToast('已更新為目前血糖 ' + Math.round(c.sgv));
 }
 
 async function autoFillCorrBG(idx) {
@@ -11756,7 +11929,30 @@ async function autoFillCorrBG(idx) {
   if (!src && settings.nsUrl) src = cgmFresh(await fetchNSCurrent());
   if (src && src.sgv) {
     bgEl.value = Math.round(src.sgv);
+    corrSetTrend(idx, src);
     updateCorrSuggestion(idx);
+  }
+}
+
+/* 補打列的趨勢箭頭：寫進隱藏欄位（collectSupplRows 會一起收走）並即時顯示 */
+function corrSetTrend(idx, entry) {
+  var row = document.getElementById('corrections-row-' + idx);
+  if (!row) return;
+  var a = bgTrendArrow(entry);
+  var hid = row.querySelector('[data-field="trend"]');
+  if (hid) hid.value = a || '';
+  var unit = row.querySelector('.field-unit');
+  var span = row.querySelector('.corr-trend');
+  if (a) {
+    if (!span && unit) {
+      span = document.createElement('span');
+      span.className = 'corr-trend';
+      span.title = '帶入當下的 CGM 趨勢';
+      unit.insertAdjacentElement('afterend', span);
+    }
+    if (span) span.textContent = a;
+  } else if (span) {
+    span.remove();
   }
 }
 
@@ -11914,7 +12110,11 @@ function renderSupplList(type, items) {
               + ' oninput="updateCorrSuggestion(' + idx + ')"'
               + ' onfocus="autoFillCorrBG(' + idx + ')" />'
               + '<span class="field-unit">mg/dL</span>'
+              + (item.trend ? '<span class="corr-trend" title="帶入當下的 CGM 趨勢">' + item.trend + '</span>' : '')
             + '</div>'
+            + '<input type="hidden" class="suppl-val" data-idx="' + idx + '" data-field="trend"'
+              + ' value="' + (item.trend || '') + '" />'
+            + '<div id="corr-stale-' + idx + '"></div>'
           + '</div>'
           + '<div class="suppl-field">'
             + '<label>時間</label>'
@@ -12373,19 +12573,13 @@ async function saveCloudConfig() {
 }
 
 // v2.75.0: 帳號 ID 這次是「重新生成」的（原本的 localStorage + cookie 都不見了）
-var _uidWasReset = false;
-// 由 init() 在 UI 就緒後呼叫；警告只在真的重生時出現
+var _uidWasSwitched = '';
+// v2.83.0: 由 init() 在 UI 就緒後呼叫；只在這台裝置原本用的是別的帳號時提示一次
 function warnIfUidReset() {
-  if (!_uidWasReset) return;
-  var msg = '\u26a0\ufe0f 找不到原本的帳號 ID，已自動建立一個新的：'
-    + String.fromCharCode(10) + currentUserId
-    + String.fromCharCode(10) + String.fromCharCode(10)
-    + '這通常是瀏覽器清掉網站資料造成的。新帳號是空的，舊紀錄並沒有消失，'
-    + '還在原本的帳號底下。' + String.fromCharCode(10) + String.fromCharCode(10)
-    + '請到「設定 → 帳號 ID」把 ID 改回原本的，資料就會回來。'
-    + String.fromCharCode(10) + '在改回來之前記錄的內容會存在這個新帳號，請先不要輸入。';
-  try { alert(msg); } catch(e) {}
-  if (typeof showToast === 'function') showToast('\u26a0\ufe0f 帳號 ID 已重生，請到設定改回原本的 ID');
+  if (!_uidWasSwitched) return;
+  if (typeof showToast === 'function')
+    showToast('\u2705 帳號已從 ' + _uidWasSwitched + ' 切回 ' + FIXED_USER_ID + '，已從雲端重新載入紀錄');
+  _uidWasSwitched = '';
 }
 
 // ── Cookie helpers for persistent user_id ──
@@ -12411,6 +12605,7 @@ function copyUserId() {
 }
 
 function showCustomIdInput() {
+  showToast('\ud83d\udd12 帳號 ID 已固定為 ' + FIXED_USER_ID + '，無法修改'); return;  // v2.83.0
   const row = document.getElementById('customIdRow');
   if (!row) return;
   const isHidden = row.style.display === 'none' || row.style.display === '';
@@ -12421,43 +12616,12 @@ function showCustomIdInput() {
   }
 }
 
+// v2.83.0: 帳號 ID 已固定，停用修改。舊版這裡會把本機整份資料「整天覆蓋」
+// upsert 到新 ID（不合併、不寫歷史快照），是會蓋掉另一台手機紀錄的危險路徑。
 async function applyCustomId() {
-  if (!requireAppPwd('🔒 修改帳號 ID')) return;
-  const newId = (document.getElementById('customIdInput').value || '').trim();
-  if (!newId) { showToast('⚠️ 請輸入帳號 ID'); return; }
-  if (newId.length < 3) { showToast('⚠️ ID 至少需要 3 個字元'); return; }
-  if (newId === currentUserId) {
-    document.getElementById('customIdRow').style.display = 'none';
-    return;
-  }
-  if (!confirm('確定要將帳號 ID 設定為「' + newId + '」嗎？\n現有資料會一起搬移到新 ID。')) return;
-
-  // 搬移現有資料到新 ID
-  const existingData = getAllData();
-  const dates = Object.keys(existingData);
-  if (sbClient && dates.length > 0) {
-    setSyncBadge('⏳ 搬移資料中…', 'sync-busy');
-    try {
-      const rows = dates.map(d => ({
-        user_id: newId,
-        date: d,
-        data: existingData[d],
-        updated_at: new Date().toISOString()
-      }));
-      await sbClient.from('insulin_records').upsert(rows, { onConflict: 'user_id,date' });
-    } catch(e) { console.warn('Migration failed:', e); }
-  }
-
-  // 切換 ID
-  saveUserId(newId);
-  currentUserId = newId;
-  const dispEl = document.getElementById('currentIdDisplay');
-  if (dispEl) dispEl.textContent = newId;
-  document.getElementById('customIdRow').style.display = 'none';
-
-  await loadFromCloud();
-  loadDayData();
-  showToast('✅ 帳號 ID 已設定，資料已同步！');
+  var row = document.getElementById('customIdRow');
+  if (row) row.style.display = 'none';
+  showToast('\ud83d\udd12 帳號 ID 已固定為 ' + FIXED_USER_ID + '，無法修改');
 }
 
 function importUserId() {
@@ -13117,11 +13281,13 @@ function openCalcModal(periodId) {
       // 自動帶入 CGM 即時血糖（v2.77.0：只帶 15 分鐘內的新讀數）
       const cgmBG = Math.round(cgmFresh().sgv);
       document.getElementById('calc-bg').value = cgmBG;
+      bgTrendSet(document.getElementById('calc-bg'), cgmFresh());
       // 同步填入各餐血糖欄位
       const periodBgEl = document.getElementById(periodId + '-bg');
       if (periodBgEl && !periodBgEl.value) {
         periodBgEl.value = cgmBG;
         onBGInput(periodId);
+        bgTrendSet(periodBgEl, cgmFresh());
       }
     }
 
@@ -14957,6 +15123,7 @@ function calcApply() {
   if (!bgField.value && bg) {
     bgField.value = bg;
     onBGInput(calcTargetPeriod);
+    bgTrendCopy(document.getElementById('calc-bg'), bgField);   // v2.82.0 趨勢一起帶
   }
 
   // Build food summary
@@ -15000,7 +15167,7 @@ function calcApply() {
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.80.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.83.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
