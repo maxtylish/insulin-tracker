@@ -4423,6 +4423,20 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.85.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.85.0</span>
+          <span class="cl-date">2026-12-10</span>
+          <span class="cl-tag">功能新增</span>
+        </div>
+        <ul class="cl-list">
+          <li>【醫療追蹤】劑量計算機「帶入紀錄表」後儲存，會把完整算式一起存下：碳水 ÷ CIR、血糖 − 目標 ÷ ISF、扣除的 IOB、建議劑量。Nightscout 上該餐的備註會顯示每一步，醫療團隊可直接核對參數與「建議 vs 實際」劑量</li>
+          <li>【醫療追蹤】實際施打劑量仍以該餐填寫的劑量為準；帶入後手動調整劑量，NS 上會同時看到建議值與實際值</li>
+          <li>【相容】過去的紀錄沒有存參數，NS 上顯示備註裡原有的「碳水」與「建議 → 實際」</li>
+        </ul>
+      </div>
+
       <!-- v2.84.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -10004,6 +10018,7 @@ document.addEventListener('visibilitychange', function(){
 window.addEventListener('focus', _onAppForeground);
 
 function loadDayData() {
+  _calcSnap = {};   // v2.85.0：未儲存的計算機算式不帶到別天
   const date = document.getElementById('todayDate').value;
   const all = getAllData();
   const dayData = all[date] || {};
@@ -10085,10 +10100,10 @@ function savePeriod(periodId) {
     if (!confirm('⚠️ 這筆「' + _mn + '」原本已有紀錄，現在欄位是空的。' + String.fromCharCode(10)
                + '繼續儲存會把原本的紀錄清空，確定嗎？')) return;
   }
-  all[date][periodId] = _stampTs({
+  all[date][periodId] = _attachCalc(_stampTs({
     time: (bg || insulin) ? (time || getNowTime()) : time,
     bg: bg, insulin: insulin, note: note, site: site, trend: trend
-  }, _prevRec);
+  }, _prevRec), _prevRec, periodId);   // v2.85.0 計算機算式
 
   setAllData(all);
   syncDayToCloud(date, all[date]);
@@ -10156,6 +10171,7 @@ function saveDayData() {
       // 血糖沒變就不該因為箭頭而蓋新 _ts，否則跨裝置互蓋的問題會回來
       trend: bgTrendGet(document.getElementById(p.id + '-bg')),
     }, existing);
+    _attachCalc(all[date][p.id], existing, p.id);   // v2.85.0 計算機算式
   });
 
   _clearDayFormDirty();   // v2.74.0：已寫入，不再算未儲存
@@ -15285,15 +15301,42 @@ function calcApply() {
   autoFillTime(calcTargetPeriod);
   updatePeriodSaveBtnState(calcTargetPeriod);
 
+  // v2.85.0：把計算機這一次的完整算式暫存起來，按該餐「儲存」時存進紀錄的 calc 欄位，
+  // 由 Nightscout 同步顯示給醫療團隊（碳水÷CIR、血糖−目標÷ISF、扣 IOB、建議 vs 實際）。
+  // 算式與 calcRecalc() 相同；實際施打劑量仍以該餐的 insulin 欄位為準（使用者可能四捨五入或調整）。
+  try {
+    var _r2 = function(x) { return Math.round(x * 100) / 100; };
+    var _bgN    = parseFloat(bg) || 0;
+    var _carbsN = parseFloat(carbs) || 0;
+    var _iobN   = Math.max(parseFloat(document.getElementById('calc-iob').value) || 0, 0);
+    var _meal   = _carbsN / preset.cir;
+    var _corr   = _bgN ? (_bgN - preset.target) / preset.isf : null;
+    _calcSnap[calcTargetPeriod] = {
+      v: 1, carbs: _r2(_carbsN), cir: preset.cir, isf: preset.isf, target: preset.target,
+      bg: _bgN || null, mealDose: _r2(_meal), corrDose: _corr == null ? null : _r2(_corr),
+      iob: _r2(_iobN), suggested: parseFloat(dose) || 0, at: Date.now()
+    };
+  } catch (e) { console.warn('[calc snapshot]', e); }
+
   closeCalcModal();
   showToast('✅ 已帶入，請按該餐的「💾 儲存」才會存檔');
+}
+
+// v2.85.0：計算機帶入後、尚未儲存的算式快照（periodId → calc）。換日期／重新載入就清掉。
+var _calcSnap = {};
+// 儲存某一餐時決定 calc 欄位：剛帶入的快照優先；沒有就沿用原本紀錄的；這一餐變成空白就不留
+function _attachCalc(rec, prev, periodId) {
+  if (_calcSnap[periodId]) { rec.calc = _calcSnap[periodId]; delete _calcSnap[periodId]; }
+  else if (prev && prev.calc) rec.calc = prev.calc;
+  if (!_periodHasData(rec)) delete rec.calc;
+  return rec;
 }
 
 
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.84.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.85.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
