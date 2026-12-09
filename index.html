@@ -4423,6 +4423,21 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.84.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.84.0</span>
+          <span class="cl-date">2026-12-09</span>
+          <span class="cl-tag">錯誤修正</span>
+        </div>
+        <ul class="cl-list">
+          <li>【資料安全】修正一直開著沒重新整理的裝置存檔時，把其他裝置記的時段清空的問題（12/9 電腦記一筆補打，午餐 3.5U、晚餐 6U 被清空，已從歷史快照救回）。沒碰過的空白時段不再蓋上新的時間戳，永遠贏不過有資料的紀錄</li>
+          <li>【同步】刪除補打／補糖／點心改為按下確認就立即存檔並同步；Nightscout 上對應的那一筆也會跟著刪除</li>
+          <li>【同步】補打／補糖／點心改為逐筆合併並保留刪除標記，取代舊的「筆數多的贏」。刪除不會再被另一台裝置救回來，兩台同時新增也不會有一邊整批消失</li>
+          <li>【修正】刪除時改為直接移除畫面上的那一列。舊版在前面有空白列時，可能刪到別筆</li>
+        </ul>
+      </div>
+
       <!-- v2.83.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -7744,8 +7759,15 @@ function _periodSameContent(a, b) {
   return true;
 }
 // 內容沒變 → 沿用舊 _ts；有變（或本來就沒紀錄）→ 蓋現在時間
+// v2.84.0：「空白 → 空白」不蓋時間戳。2026-12-09 21:35 一直開著沒重新整理的電腦
+// （本機沒有當天資料）記了一筆補打，saveDayData() 把四個沒碰過的空白時段都蓋上
+// 21:35 的 _ts，合併時比手機 18:11 記的晚餐新 → 午餐 3.5U、晚餐 6U 被清空，
+// NS 同步也跟著刪除。沒有 _ts 的空白時段在 _mergeDayData() 裡永遠贏不過有資料的版本。
+// 刻意清空（原本有資料 → 改成空白）仍照常蓋新 _ts，正常的清除不受影響。
 function _stampTs(next, prev) {
-  next._ts = (prev && prev._ts && _periodSameContent(prev, next)) ? prev._ts : Date.now();
+  if (prev && prev._ts && _periodSameContent(prev, next)) next._ts = prev._ts;
+  else if (!_periodHasData(prev) && !_periodHasData(next)) delete next._ts;
+  else next._ts = Date.now();
   return next;
 }
 
@@ -7754,11 +7776,77 @@ function _periodHasData(rec) {
   return !!(String(rec.time || '').trim() || String(rec.bg || '').trim()
          || String(rec.insulin || '').trim() || String(rec.note || '').trim());
 }
+/* ── v2.84.0 補打／補糖／點心：逐筆合併＋刪除標記 ──────────────────────────
+   舊規則「筆數多的那邊贏」有兩個問題：
+   1. 刪除永遠不生效：本機刪成 0 筆，讀回雲端 1 筆合併 → 雲端贏，被刪的那筆又回來
+      （NS 同步因此也不會刪除）
+   2. 兩台裝置各新增一筆時，筆數少的那邊整批消失
+   改法：每一列以內容當 key，兩邊做聯集；刪除時把該列的 key 記進 day._del[陣列名]，
+   合併時刪除標記也取聯集，被標記的列一律移除。
+   過時的裝置（本機沒有別台新增的列）存檔時，那些列不在它的「前一版」裡，
+   所以不會被標記刪除 → 聯集後保留，不會像「最後修改時間勝出」那樣整批蓋掉。
+   已知限制：刪除後再新增一筆「每個欄位都一模一樣」的列，會被另一台的刪除標記擋掉。 */
+var ROW_ARRAY_KEYS = ['corrections', 'carbs', 'snack-morning-noon', 'snack-noon-evening', 'snack-evening-bedtime'];
+function _rowKey(r) {
+  if (!r || typeof r !== 'object') return JSON.stringify(r);
+  return Object.keys(r).filter(function(k) { return k.charAt(0) !== '_'; }).sort().map(function(k) {
+    var v = r[k];
+    if (v == null) return '';
+    var sv = (typeof v === 'object') ? JSON.stringify(v) : String(v).trim();
+    return sv === '' ? '' : k + '=' + sv;
+  }).filter(Boolean).join('|');
+}
+// 把某個陣列換成 newRows，並把「前一版有、這一版沒有」的列記成刪除標記
+function _setRows(dayRec, key, newRows) {
+  var prev = Array.isArray(dayRec[key]) ? dayRec[key] : [];
+  var keep = {};
+  newRows.forEach(function(r) { keep[_rowKey(r)] = 1; });
+  var del = (dayRec._del && typeof dayRec._del === 'object' && !Array.isArray(dayRec._del)) ? Object.assign({}, dayRec._del) : {};
+  var list = Array.isArray(del[key]) ? del[key].slice() : [];
+  prev.forEach(function(r) { var k = _rowKey(r); if (!keep[k] && list.indexOf(k) < 0) list.push(k); });
+  list = list.filter(function(k) { return !keep[k]; });
+  if (list.length > 200) list = list.slice(-200);
+  if (list.length) del[key] = list; else delete del[key];
+  if (Object.keys(del).length) dayRec._del = del; else delete dayRec._del;
+  dayRec[key] = newRows;
+  return dayRec;
+}
+function _mergeDel(a, b) {
+  var out = {};
+  [a, b].forEach(function(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return;
+    Object.keys(d).forEach(function(k) {
+      if (!Array.isArray(d[k])) return;
+      out[k] = out[k] || [];
+      d[k].forEach(function(x) { if (out[k].indexOf(x) < 0) out[k].push(x); });
+    });
+  });
+  return out;
+}
+// 聯集：同一個 key 的列取兩邊出現次數的最大值（同一邊本來就重複的列不會被合併掉）
+function _mergeRows(baseArr, incArr, deadList) {
+  var dead = {};
+  (deadList || []).forEach(function(k) { dead[k] = 1; });
+  var cnt = function(arr) { var m = {}; (arr || []).forEach(function(r) { var k = _rowKey(r); m[k] = (m[k] || 0) + 1; }); return m; };
+  var cb = cnt(baseArr), ci = cnt(incArr), used = {}, out = [];
+  (baseArr || []).concat(incArr || []).forEach(function(r) {
+    var k = _rowKey(r);
+    if (dead[k]) return;
+    var want = Math.max(cb[k] || 0, ci[k] || 0);
+    if ((used[k] || 0) >= want) return;
+    used[k] = (used[k] || 0) + 1;
+    out.push(r);
+  });
+  return out;
+}
+
 // base = 既有版本，inc = 傳入版本。平手時 inc 勝。不修改參數。
 function _mergeDayData(base, inc) {
   var out = Object.assign({}, base || {});
   var incoming = inc || {};
+  var _delAll = _mergeDel((base || {})._del, incoming._del);   // v2.84.0
   Object.keys(incoming).forEach(function(key) {
+    if (key === '_del') return;   // v2.84.0：另外處理
     var iv = incoming[key];
     var bv = out[key];
     if (iv && typeof iv === 'object' && !Array.isArray(iv)) {
@@ -7773,11 +7861,22 @@ function _mergeDayData(base, inc) {
       else if (_periodHasData(bv))   out[key] = bv;   // 空白不覆蓋有資料的舊紀錄
       else                           out[key] = iv;
     } else if (Array.isArray(iv) && Array.isArray(bv)) {
-      out[key] = iv.length >= bv.length ? iv : bv;
+      // v2.84.0：列陣列逐筆聯集（舊版：筆數多的贏，刪除永遠不生效）
+      out[key] = ROW_ARRAY_KEYS.indexOf(key) >= 0 ? _mergeRows(bv, iv, _delAll[key])
+                                                  : (iv.length >= bv.length ? iv : bv);
     } else {
       out[key] = iv;
     }
   });
+  // v2.84.0：刪除標記套用到所有列陣列（包含只出現在 base 的陣列）
+  if (Object.keys(_delAll).length) {
+    out._del = _delAll;
+    ROW_ARRAY_KEYS.forEach(function(k) {
+      if (Array.isArray(out[k]) && _delAll[k]) out[k] = _mergeRows(out[k], [], _delAll[k]);
+    });
+  } else {
+    delete out._del;
+  }
   return out;
 }
 function loadSettings() {
@@ -10061,10 +10160,11 @@ function saveDayData() {
 
   _clearDayFormDirty();   // v2.74.0：已寫入，不再算未儲存
   // Save supplemental records
-  all[date].corrections = collectSupplRows('corrections');
-  all[date].carbs       = collectSupplRows('carbs');
+  // v2.84.0：經過 _setRows()，畫面上刪掉的列會留下刪除標記，跨裝置合併時才不會復活
+  _setRows(all[date], 'corrections', collectSupplRows('corrections'));
+  _setRows(all[date], 'carbs',       collectSupplRows('carbs'));
   // Save snack sections
-  SNACK_SECTIONS.forEach(s => { all[date][s.id] = collectSnackRows(s.id); });
+  SNACK_SECTIONS.forEach(s => { _setRows(all[date], s.id, collectSnackRows(s.id)); });
 
   deductFastGlucoseForDate(date, all[date].carbs);
   autoDeductSupplies(all[date], date);
@@ -11285,9 +11385,13 @@ function addSnackRow(sectionId) {
 
 function removeSnackRow(sectionId, idx) {
   if (!confirm('確定刪除這筆點心記錄？')) return;
+  // v2.84.0：同 removeSupplRow —— 直接移除畫面上的那一列，再收集並立即存檔
+  var listEl = document.getElementById(sectionId + '-list');
+  var rows = listEl ? listEl.querySelectorAll('.snack-row') : [];
+  if (rows[idx]) rows[idx].remove();
   var current = collectSnackRows(sectionId);
-  current.splice(idx, 1);
   renderSnackSection(sectionId, current);
+  _persistRowsNow(sectionId, current, '這筆點心記錄');
 }
 
 function collectSnackRows(sectionId) {
@@ -12366,7 +12470,7 @@ function saveCarbsNow() {
   var date = document.getElementById('todayDate').value;
   var all = getAllData();
   all[date] = all[date] || {};
-  all[date].carbs = collectSupplRows('carbs');
+  _setRows(all[date], 'carbs', collectSupplRows('carbs'));   // v2.84.0
   setAllData(all);
   syncDayToCloud(date, all[date]);
 }
@@ -12417,9 +12521,27 @@ function addSupplRow(type) {
 function removeSupplRow(type, idx) {
   var label = type === 'corrections' ? '這筆補打記錄' : '這筆補糖記錄';
   if (!confirm('確定刪除' + label + '？')) return;
+  // v2.84.0：舊版對 collectSupplRows() 的結果 splice(idx)，但 collect 會跳過空白／未填完的列，
+  // 前面有空白列時 idx 會對到別筆 → 刪錯。改成直接移除畫面上第 idx 列再收集。
+  var listEl = document.getElementById(type + '-list');
+  var rows = listEl ? listEl.querySelectorAll('.suppl-row') : [];
+  if (rows[idx]) rows[idx].remove();
   const current = collectSupplRows(type);
-  current.splice(idx, 1);
   renderSupplList(type, current);
+  _persistRowsNow(type, current, label);
+}
+
+// v2.84.0：刪除後立即存檔。舊版刪除只改畫面，要再按一次「儲存」才寫入，
+// 而且就算存了，合併時也會被雲端「筆數比較多」的版本蓋回來。
+function _persistRowsNow(key, rows, label) {
+  var date = document.getElementById('todayDate').value;
+  if (!_confirmNonTodaySave('刪除' + label)) { loadDayData(); return; }
+  var all = getAllData();
+  all[date] = all[date] || {};
+  _setRows(all[date], key, rows);
+  setAllData(all);
+  syncDayToCloud(date, all[date]);
+  showToast('🗑️ 已刪除並同步');
 }
 
 // ════════════════════════════════
@@ -15171,7 +15293,7 @@ function calcApply() {
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.83.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.84.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
