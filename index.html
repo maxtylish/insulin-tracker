@@ -4423,6 +4423,19 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.86.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.86.0</span>
+          <span class="cl-date">2026-12-10</span>
+          <span class="cl-tag">錯誤修正</span>
+        </div>
+        <ul class="cl-list">
+          <li>【醫療追蹤】計算機帶入校餐時，「飲食」會寫出校餐內容：主食公克數、每道菜與份量調整（×1/2、沒吃），以及總碳水是否為手動指定。舊版校餐日的午餐只記到總碳水，Nightscout 上看不到孩子吃了什麼、吃了多少</li>
+          <li>【醫療追蹤】從台灣食物資料庫加入的品項（名稱與公克數）也會寫進「飲食」</li>
+        </ul>
+      </div>
+
       <!-- v2.85.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -15281,6 +15294,16 @@ function calcApply() {
   const otherCarbs = document.getElementById('calc-other-carbs').value;
   const otherName  = document.getElementById('calc-other-name').value.trim();
   if (otherCarbs) foodLines.push((otherName || '其他') + ' ' + otherCarbs + 'g');
+  // v2.86.0：台灣食物資料庫挑的品項、帶入的校餐，也寫進「飲食」——
+  // 舊版只收四格下拉與「其他」，校餐日的午餐在紀錄與 Nightscout 上只剩總碳水，
+  // 醫療團隊看不到孩子吃了什麼、吃了多少。
+  try {
+    if (typeof _fdbItems !== 'undefined') _fdbItems.forEach(function(it) {
+      foodLines.push(it.n + ' ' + it.g + 'g');
+    });
+    var _sl = _smFoodSummary(document.getElementById('todayDate').value);
+    if (_sl) foodLines.push(_sl);
+  } catch (e) { console.warn('[calc food summary]', e); }
 
   const preset = getMealPreset(meal);
   const noteLines = [];
@@ -15322,6 +15345,28 @@ function calcApply() {
   showToast('✅ 已帶入，請按該餐的「💾 儲存」才會存檔');
 }
 
+// v2.86.0：計算機已帶入校餐時，回傳「校餐（主食 公克、菜色×份量…，共 Xg）」；沒帶入回傳 ''
+function _smFoodSummary(date) {
+  if (typeof _smCalcCarbs !== 'number' || !(_smCalcCarbs > 0)) return '';
+  var rows = (typeof smRows === 'function') ? smRows(date) : null;
+  if (!rows) return '校餐 ' + (Math.round(_smCalcCarbs * 10) / 10) + 'g';
+  var p = smPortions(date);
+  var portion = function(r) {
+    if (r == null || r >= 1) return '';
+    if (r === 0) return '（沒吃）';
+    if (Math.abs(r - 0.5) < 0.01) return '×1/2';
+    if (Math.abs(r - 2/3) < 0.02) return '×2/3';
+    return '×' + (Math.round(r * 100) / 100);
+  };
+  var items = rows.map(function(r, i) {
+    if (r.g != null) return r.n + ' ' + r.g + 'g';          // 主食：公克數
+    return r.n + portion(p[i]);
+  });
+  var ov = smCarbOv(date);
+  var tail = '共 ' + (Math.round(_smCalcCarbs * 10) / 10) + 'g' + (ov != null ? '，總碳水手動指定' : '');
+  return '校餐（' + items.join('、') + '，' + tail + '）';
+}
+
 // v2.85.0：計算機帶入後、尚未儲存的算式快照（periodId → calc）。換日期／重新載入就清掉。
 var _calcSnap = {};
 // 儲存某一餐時決定 calc 欄位：剛帶入的快照優先；沒有就沿用原本紀錄的；這一餐變成空白就不留
@@ -15336,7 +15381,7 @@ function _attachCalc(rec, prev, periodId) {
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.85.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.86.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
