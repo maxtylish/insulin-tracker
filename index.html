@@ -4283,7 +4283,17 @@ alter table user_todos enable row level security;
         <input type="number" id="mp-isf-dinner"    min="10" max="300" step="1"  value="110" oninput="">
         <input type="number" id="mp-target-dinner" min="80" max="250" step="1"  value="170" oninput="">
       </div>
+      <!-- v2.87.0：夜間補打專用 ISF -->
+      <div class="mpt-row">
+        <span class="mpt-label">🌌 夜間補打<br><small style="font-weight:400;color:var(--text-muted)">22:00–05:00</small></span>
+        <span style="text-align:center;color:var(--text-muted);font-size:0.8rem;">—</span>
+        <input type="number" id="mp-isf-night" min="10" max="300" step="1" placeholder="同晚餐" value="" oninput="">
+        <span style="text-align:center;color:var(--text-muted);font-size:0.8rem;">同晚餐</span>
+      </div>
     </div>
+    <p style="font-size:0.8rem;color:var(--text-muted);margin-top:8px;line-height:1.5;">
+      🌌 夜間（22:00～05:00）補打建議改用「夜間補打 ISF」計算；目標血糖仍用晚餐的設定。留空＝沿用晚餐 ISF。
+    </p>
     <div style="display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap;">
       <button class="mp-confirm-btn" onclick="saveMealParams()">💾 儲存係數</button>
       <div id="mp-confirm-row" style="display:none;"></div>
@@ -4422,6 +4432,19 @@ alter table user_todos enable row level security;
 
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
+
+      <!-- v2.87.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.87.0</span>
+          <span class="cl-date">2026-12-10</span>
+          <span class="cl-tag">功能新增</span>
+        </div>
+        <ul class="cl-list">
+          <li>【午餐提示】週四體育課補糖門檻：補 2 顆糖由「低於 150」改為「低於 105」；補 1 顆糖由「低於 170」改為 105～120；120 以上不補</li>
+          <li>【夜間補打】新增「夜間補打 ISF」（設定 → 餐前計算參數）。22:00～05:00 的補打建議改用這個 ISF 計算，建議旁會標示「ISF xxx（夜間）」；目標血糖仍用晚餐設定。留空＝沿用晚餐 ISF，與舊版相同</li>
+        </ul>
+      </div>
 
       <!-- v2.86.0 -->
       <div class="cl-entry">
@@ -11634,6 +11657,8 @@ function loadMealParamsUI() {
     if (isfEl)    isfEl.value    = p.isf;
     if (targetEl) targetEl.value = p.target;
   });
+  var nEl = document.getElementById('mp-isf-night');   // v2.87.0
+  if (nEl) { var nIsf = getNightISF(); nEl.value = nIsf != null ? nIsf : ''; }
   var confirmRow = document.getElementById('mp-confirm-row');
   if (confirmRow) confirmRow.style.display = 'none';
 }
@@ -11650,6 +11675,14 @@ function saveMealParams() {
       target: parseFloat(document.getElementById('mp-target-' + m).value) || null,
     };
   });
+  // v2.87.0：夜間補打 ISF（留空＝不使用，沿用晚餐 ISF）
+  var _nRaw = (document.getElementById('mp-isf-night') || {}).value;
+  var _nVal = parseFloat(_nRaw);
+  if (_nRaw !== '' && _nRaw != null && !(isFinite(_nVal) && _nVal >= 10 && _nVal <= 300)) {
+    alert('夜間補打 ISF 需介於 10～300，或留空不使用'); return;
+  }
+  var _oldNight = getNightISF();
+  mp.night = { isf: (isFinite(_nVal) && _nVal >= 10 && _nVal <= 300) ? _nVal : null };
   // 偵測變更（用於操作日誌）
   var _oldMp = settings.mealParams || {};
   var _mpChanges = [];
@@ -11659,11 +11692,13 @@ function saveMealParams() {
     if (mp[m].isf    != null && parseFloat(mp[m].isf)    !== parseFloat(old.isf))    _mpChanges.push({ field: lab+' ISF',    from: old.isf    || '-', to: mp[m].isf });
     if (mp[m].target != null && parseFloat(mp[m].target) !== parseFloat(old.target)) _mpChanges.push({ field: lab+' 目標血糖', from: old.target || '-', to: mp[m].target });
   });
+  if ((mp.night.isf || null) !== (_oldNight || null))
+    _mpChanges.push({ field: '夜間補打 ISF', from: _oldNight || '-', to: mp.night.isf || '（同晚餐）' });
   // 組成確認訊息
   var summary = meals.map(function(m) {
     var p = mp[m];
     return labels[m] + '：CIR=' + (p.cir||'-') + ' / ISF=' + (p.isf||'-') + ' / 目標=' + (p.target||'-');
-  }).join('\n');
+  }).join('\n') + '\n夜間補打（22:00–05:00）：ISF=' + (mp.night.isf || '同晚餐');
   if (!confirm('確認儲存以下係數？\n\n' + summary)) return;
   settings.mealParams = mp;
   saveSettingsToStorage();
@@ -11892,12 +11927,39 @@ function getCorrectionPreset() {
   // so corrections respect the user's saved CIR/ISF/target settings.
   // (v2.52.6 fix: previously read CALC_MEAL_PRESETS directly, ignoring
   // any customization made on the 餐前計算參數 page.)
-  var h = new Date().getHours();
+  var now = new Date(), h = now.getHours();
   var mealKey = 'dinner';
   if (h >= 6  && h < 11) mealKey = 'breakfast';
   else if (h >= 11 && h < 15) mealKey = 'lunch';
   else if (h >= 15 && h < 22) mealKey = 'dinner';
-  return (typeof getMealPreset === 'function') ? getMealPreset(mealKey) : CALC_MEAL_PRESETS[mealKey];
+  var preset = (typeof getMealPreset === 'function') ? getMealPreset(mealKey) : CALC_MEAL_PRESETS[mealKey];
+  // v2.87.0：夜間時段改用夜間 ISF（有設定才換；目標血糖仍沿用晚餐）
+  if (isNightIsfTime(now)) {
+    var nIsf = getNightISF();
+    if (nIsf) preset = Object.assign({}, preset, { isf: nIsf, _night: true });
+  }
+  return preset;
+}
+
+// ── v2.87.0 夜間補打 ISF ─────────────────────────────────────────────
+// 孩子睡著後（22:00～05:00）對胰島素的敏感度與白天不同，補打建議改用獨立的夜間 ISF。
+// 存在 mealParams.night.isf（與三餐係數同一支 key／同一份雲端設定）；沒設定就回傳 null，
+// 呼叫端沿用原本（晚餐）的 ISF，行為與舊版完全相同。
+var NIGHT_ISF_START_H = 22, NIGHT_ISF_END_H = 5;
+function isNightIsfTime(d) {
+  var h = (d || new Date()).getHours();
+  return h >= NIGHT_ISF_START_H || h < NIGHT_ISF_END_H;
+}
+function getNightISF() {
+  var savedMp = null;
+  try { var raw = localStorage.getItem('insulin_meal_params'); if (raw) savedMp = JSON.parse(raw); } catch (e) {}
+  var cand = [savedMp && savedMp.night && savedMp.night.isf,
+              settings && settings.mealParams && settings.mealParams.night && settings.mealParams.night.isf];
+  for (var i = 0; i < cand.length; i++) {
+    var v = parseFloat(cand[i]);
+    if (isFinite(v) && v >= 10 && v <= 300) return v;
+  }
+  return null;
 }
 
 function calcCorrectionSuggestion(bg, targetOverride) {
@@ -11932,7 +11994,7 @@ function corrSuggMeta(targetOverride) {
     trendPart = '　CGM 已過期，未計入趨勢';   // v2.77.0
   }
   // 目標血糖改由下方可編輯欄位顯示，這裡只顯示 ISF + 趨勢
-  return 'ISF ' + p.isf + trendPart;
+  return 'ISF ' + p.isf + (p._night ? '（夜間）' : '') + trendPart;   // v2.87.0
 }
 
 function updateCorrSuggestion(idx) {
@@ -13082,7 +13144,7 @@ const CALC_MEAL_PRESETS = {
     notes: [
       '施打部位 >> 手臂，施打完 20 分鐘後進食（11:30 開始吃）',
       '📊 血糖建議劑量：>250 → 5U｜200~250 → 4.5U｜<200 → 4.5U + 補 1 顆糖（2.5克碳水+水）',
-      '週四體育課 >>> 打手臂後，低於 150 時先補充 2 顆糖；低於 170 時先補充 1 顆糖（預防課間低血糖）',
+      '週四體育課 >>> 打手臂後，低於 105 時先補充 2 顆糖；105～120 時先補充 1 顆糖（預防課間低血糖）',
     ],
   },
   dinner: {
@@ -15381,7 +15443,7 @@ function _attachCalc(rec, prev, periodId) {
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.86.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.87.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
