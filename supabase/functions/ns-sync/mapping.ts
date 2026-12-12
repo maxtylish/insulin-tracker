@@ -46,9 +46,100 @@ function toMs(date: string, time: string): number | undefined {
   return Number.isFinite(ms) ? ms : undefined;
 }
 
+// ── Food list formatting (medical team rules, 2026-12-13) ─────────────────────
+// 1. Same layout for all three meals.
+// 2. List only foods whose carbs were counted (drop 0-quantity items, 「沒吃」 dishes, free remarks).
+// 3. State the amount actually eaten — 「白飯 170g」, never 「白飯 100公克 x1.7」.
+// The app's 「其他」 field records CARB grams, not food weight → shown as 「名稱（碳水 Xg）」.
+
+function fmtN(n: number): string {
+  const r = Math.round(n * 10) / 10;
+  return (Object.is(r, -0) ? 0 : r).toString();
+}
+function fmtU(n: number): string { return fmtN(n); }
+
+const EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
+const WORD_NUM: Record<string, number> = { "一": 1, "二": 2, "兩": 2, "三": 3, "半": 0.5, "½": 0.5, "¼": 0.25, "¾": 0.75 };
+const toNum = (s: string) => (s in WORD_NUM ? WORD_NUM[s] : parseFloat(s));
+const COUNT_UNITS = "片|顆|份|包|盒|塊|罐|個|杯|條|粒|碗";
+
+export function formatFoodItem(raw: string): string | null {
+  let s = raw.replace(EMOJI_RE, "").replace(/^飲食：/, "").replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  if (/（沒吃）$/.test(s)) return null;
+  // already in the new carb form: 名稱（碳水 Xg）
+  if (/（碳水 [\d.]+g）$/.test(s)) return s;
+  let m: RegExpExecArray | null;
+  // label with an embedded package weight:  愛麵族烏龍麵 ½塊(127克) x1 / 皮卡丘咖哩【145g裝】 x0.884
+  if ((m = /^(.*?)\s*[(（【]\s*([\d.]+)\s*(?:公克|克|g)\s*裝?\s*[)）】]\s*x\s*([\d.]+)$/.exec(s))) {
+    const total = parseFloat(m[2]) * parseFloat(m[3]);
+    if (!(total > 0)) return null;
+    const name = m[1].replace(new RegExp(`\\s*[\\d.½¼¾一二兩半]*\\s*(?:${COUNT_UNITS})$`), "").trim();
+    return `${name} ${fmtN(total)}g`;
+  }
+  // weight or volume with multiplier:  白飯 100公克 x1.7 / 牛奶 100g x2 / 豆漿 100ml x1
+  if ((m = /^(.*?)\s*([\d.]+)\s*(公克|克|g|ml|cc|毫升)\s*x\s*([\d.]+)$/.exec(s))) {
+    const total = parseFloat(m[2]) * parseFloat(m[4]);
+    if (!(total > 0)) return null;
+    const unit = /ml|cc|毫升/.test(m[3]) ? "ml" : "g";
+    return `${m[1].trim()} ${fmtN(total)}${unit}`;
+  }
+  // countable items with multiplier:  水餃 1顆 x10 / 全麥吐司 1片 x1 / 義美低糖豆奶 一罐 x1
+  if ((m = new RegExp(`^(.*?)\\s*([\\d.]+|[一二兩三半½¼¾])\\s*(${COUNT_UNITS})(?:/[^\\s]+)?\\s*x\\s*([\\d.]+)$`).exec(s))) {
+    const total = toNum(m[2]) * parseFloat(m[4]);
+    if (!(total > 0)) return null;
+    return `${m[1].trim()} ${fmtN(total)}${m[3]}`;
+  }
+  // multiplier without an amount (a fixed portion):  石二鍋 冷凍烏龍麵一塊(小) x1
+  if ((m = /^(.*?)\s*x\s*([\d.]+)$/.exec(s))) {
+    const q = parseFloat(m[2]);
+    if (!(q > 0)) return null;
+    return q === 1 ? m[1].trim() : `${m[1].trim()} ${fmtN(q)}份`;
+  }
+  // food-database item written by the app (v2.88.0+): 名稱 N公克 → weight
+  if ((m = /^(.*?)\s*([\d.]+)\s*公克$/.exec(s))) {
+    return parseFloat(m[2]) > 0 ? `${m[1].trim()} ${fmtN(parseFloat(m[2]))}g` : null;
+  }
+  // legacy 「其他」 entry: 名稱 Xg — X is the CARB amount the user typed, not the weight
+  if ((m = /^(.*?)\s*([\d.]+)\s*g$/.exec(s))) {
+    const c = parseFloat(m[2]);
+    if (!(c > 0)) return null;
+    return `${m[1].trim() || "其他"}（碳水 ${fmtN(c)}g）`;
+  }
+  return s;   // unrecognised free-form entry: keep as written
+}
+
+// School lunch block appended by the app (v2.86.0+):
+// 校餐（胚芽米飯 140g、三杯雞×1/2、菠菜（沒吃），共 43.4g[，總碳水手動指定]）
+function formatSchoolLunch(inner: string): string {
+  const manual = /總碳水手動指定/.test(inner);
+  const body = inner.replace(/，共\s*[\d.]+g.*$/, "");
+  const items: string[] = [];
+  for (const raw of body.split("、")) {
+    const it = raw.trim();
+    if (!it || /（沒吃）$/.test(it)) continue;
+    const m = /^(.*?)×(1\/2|2\/3|[\d.]+)$/.exec(it);
+    if (m) { items.push(`${m[1]} ${m[2] === "1/2" ? "半" : m[2]}份`); continue; }
+    items.push(it);   // staple "X 140g" or a full portion
+  }
+  if (!items.length) return "";
+  return `校餐：${items.join("、")}${manual ? "（碳水為手動指定）" : ""}`;
+}
+
+export function formatFoodLine(line: string): string {
+  let rest = line.replace(/^(飲食：)+/, "").trim();
+  let school = "";
+  const sm = /校餐（(.*)）\s*$/.exec(rest);
+  if (sm) { school = formatSchoolLunch(sm[1]); rest = rest.slice(0, sm.index).replace(/[、\s]+$/, ""); }
+  const items = rest ? rest.split("、").map(formatFoodItem).filter((x): x is string => !!x) : [];
+  if (school) items.push(school);
+  return items.join("、");
+}
+
 // Period notes are app-generated text: "飲食：…\n碳水：58g｜建議劑量：…\n注意：…" (possibly repeated
-// after recalculation). Keep the last food line and any free text; take carbs from the last 碳水 line.
-function parsePeriodNote(note: string): { carbs?: number; suggested?: number; text: string } {
+// after recalculation). Food list comes from the last 飲食 line; carbs/suggested from the last 碳水 line.
+// Free remarks are kept only when there is no structured food list (early hand-written entries).
+function parsePeriodNote(note: string): { carbs?: number; suggested?: number; foods: string } {
   const lines = note.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   let carbs: number | undefined;
   let suggested: number | undefined;
@@ -64,32 +155,38 @@ function parsePeriodNote(note: string): { carbs?: number; suggested?: number; te
     }
     if (l.startsWith("飲食：")) { food = l; continue; }
     if (l.startsWith("注意：")) continue;
+    if (/^[\d.]+$/.test(l)) continue;           // stray number
+    if (/^計算機/.test(l)) continue;             // remark about the calculator, not food
     if (!free.includes(l)) free.push(l);
   }
-  return { carbs, suggested, text: [food, ...free].filter(Boolean).join("｜") };
+  const foods = food ? formatFoodLine(food) : free.join("，");
+  return { carbs, suggested, foods };
 }
 
-function fmtU(n: number): string {
-  const r = Math.round(n * 10) / 10;
-  return (Object.is(r, -0) ? 0 : r).toString();
-}
-
-// Structured calculator snapshot saved by the app (v2.85.0+) in period.calc.
-// Shows the medical team how the suggested dose was derived.
-function calcText(calc: any, actual: number | undefined): string {
-  if (!calc || typeof calc !== "object") return "";
-  const f = (k: string) => { const n = parseFloat(String(calc[k] ?? "")); return Number.isFinite(n) ? n : undefined; };
-  const carbs = f("carbs"), cir = f("cir"), isf = f("isf"), target = f("target"), bg = f("bg");
-  const mealDose = f("mealDose"), corrDose = f("corrDose"), iob = f("iob"), sug = f("suggested");
-  const parts: string[] = [];
-  if (carbs !== undefined && cir) parts.push(`碳水 ${fmtU(carbs)}g ÷ CIR ${fmtU(cir)} = ${fmtU(mealDose ?? carbs / cir)} U`);
-  if (bg && target !== undefined && isf) {
-    const cd = corrDose ?? (bg - target) / isf;
-    parts.push(`血糖 ${fmtU(bg)} − 目標 ${fmtU(target)}，÷ ISF ${fmtU(isf)} = ${cd >= 0 ? "+" : ""}${fmtU(cd)} U`);
+// Unified meal note (all three meals):
+// 午餐｜胚芽米飯 140g、牛奶 200ml｜碳水 52g｜CIR 10・ISF 150・目標 110・IOB 0.5 U｜建議 5.6 U → 實際 6 U｜部位：手臂
+function mealNote(label: string, foods: string, carbs: number | undefined, calc: any,
+                  suggested: number | undefined, insulin: number | undefined, site: string): string {
+  const f = (k: string) => { const n = parseFloat(String(calc?.[k] ?? "")); return Number.isFinite(n) ? n : undefined; };
+  const params: string[] = [];
+  if (calc && typeof calc === "object") {
+    if (f("cir")) params.push(`CIR ${fmtN(f("cir")!)}`);
+    if (f("isf")) params.push(`ISF ${fmtN(f("isf")!)}`);
+    if (f("target") !== undefined) params.push(`目標 ${fmtN(f("target")!)}`);
+    if ((f("iob") ?? 0) > 0) params.push(`IOB ${fmtN(f("iob")!)} U`);
   }
-  if (iob && iob > 0) parts.push(`IOB −${fmtU(iob)} U`);
-  if (sug !== undefined) parts.push(`建議 ${fmtU(sug)} U → 實際 ${actual !== undefined ? fmtU(actual) + " U" : "未記錄"}`);
-  return parts.join("｜");
+  const sug = (calc && f("suggested") !== undefined) ? f("suggested") : suggested;
+  const dose = insulin !== undefined
+    ? (sug !== undefined ? `建議 ${fmtU(sug)} U → 實際 ${fmtU(insulin)} U` : `實際 ${fmtU(insulin)} U`)
+    : (sug !== undefined ? `建議 ${fmtU(sug)} U（未記錄實際劑量）` : "");
+  return joinNotes(
+    label,
+    foods,
+    carbs !== undefined ? `碳水 ${fmtN(carbs)}g` : "",
+    params.join("・"),
+    dose,
+    site ? `部位：${site}` : "",
+  );
 }
 
 function joinNotes(...parts: string[]): string {
@@ -129,13 +226,7 @@ export function mapDay(date: string, data: Record<string, any> | null): { treatm
     if (!hasAny) continue;
     const ms = toMs(date, time);
     if (ms === undefined) { skipped.push({ key: `${label}`, reason: `有${insulin !== undefined ? `劑量 ${insulin}U` : "資料"}但沒有時間` }); continue; }
-    const detail = p.calc
-      ? calcText(p.calc, insulin)
-      : joinNotes(
-          carbs !== undefined ? `碳水 ${fmtU(carbs)}g` : "",
-          parsed.suggested !== undefined ? `建議 ${fmtU(parsed.suggested)} U → 實際 ${insulin !== undefined ? fmtU(insulin) + " U" : "未記錄"}` : "",
-        );
-    const notes = joinNotes(label, parsed.text, detail, str(p.site) ? `部位：${str(p.site)}` : "");
+    const notes = mealNote(label, parsed.foods, carbs, p.calc, parsed.suggested, insulin, str(p.site));
     if (insulin !== undefined || carbs !== undefined) {
       const t = base(`ir-${date}-${key}`, ms, "Meal Bolus");
       if (insulin !== undefined) t.insulin = insulin;

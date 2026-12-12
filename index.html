@@ -4433,6 +4433,21 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.88.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.88.0</span>
+          <span class="cl-date">2026-12-13</span>
+          <span class="cl-tag">醫療團隊要求</span>
+        </div>
+        <ul class="cl-list">
+          <li>【NS 紀錄格式】三餐備註統一為「餐別｜食物｜碳水｜CIR・ISF・目標｜建議 → 實際｜部位」，過去的紀錄也已全部改寫</li>
+          <li>【NS 紀錄格式】只列出有計入碳水的食物：份量 0 的品項、沒吃的校餐菜色、自己的備註不再列出</li>
+          <li>【NS 紀錄格式】一律寫實際吃的量：「白飯 100公克 x1.7」改為「白飯 170g」、「水餃 1顆 x10」改為「水餃 10顆」</li>
+          <li>【計算機】「其他」欄位填的是碳水，改寫成「名稱（碳水 Xg）」，不再跟食物重量混淆；食物資料庫的品項寫成重量（公克）</li>
+        </ul>
+      </div>
+
       <!-- v2.87.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -15355,13 +15370,15 @@ function calcApply() {
   });
   const otherCarbs = document.getElementById('calc-other-carbs').value;
   const otherName  = document.getElementById('calc-other-name').value.trim();
-  if (otherCarbs) foodLines.push((otherName || '其他') + ' ' + otherCarbs + 'g');
+  // v2.88.0：「其他」填的是碳水克數，不是食物重量 → 明確標成「名稱（碳水 Xg）」，
+  // 避免醫療團隊在 Nightscout 上把「銀絲卷 35g」誤讀成只吃了 35 公克
+  if (otherCarbs) foodLines.push((otherName || '其他') + '（碳水 ' + otherCarbs + 'g）');
   // v2.86.0：台灣食物資料庫挑的品項、帶入的校餐，也寫進「飲食」——
   // 舊版只收四格下拉與「其他」，校餐日的午餐在紀錄與 Nightscout 上只剩總碳水，
   // 醫療團隊看不到孩子吃了什麼、吃了多少。
   try {
     if (typeof _fdbItems !== 'undefined') _fdbItems.forEach(function(it) {
-      foodLines.push(it.n + ' ' + it.g + 'g');
+      foodLines.push(it.n + ' ' + it.g + '公克');   // v2.88.0：重量（與「其他」的碳水 g 區分）
     });
     var _sl = _smFoodSummary(document.getElementById('todayDate').value);
     if (_sl) foodLines.push(_sl);
@@ -15420,9 +15437,12 @@ function _smFoodSummary(date) {
     if (Math.abs(r - 2/3) < 0.02) return '×2/3';
     return '×' + (Math.round(r * 100) / 100);
   };
-  var items = rows.map(function(r, i) {
-    if (r.g != null) return r.n + ' ' + r.g + 'g';          // 主食：公克數
-    return r.n + portion(p[i]);
+  // v2.88.0（醫療團隊要求）：只列有計入碳水的項目 —— 沒吃的菜、碳水 0 的菜不列
+  var items = [];
+  rows.forEach(function(r, i) {
+    if (r.g != null) { if (r.g > 0) items.push(r.n + ' ' + r.g + 'g'); return; }   // 主食：公克數
+    if (p[i] === 0 || !(r.c > 0)) return;
+    items.push(r.n + portion(p[i]));
   });
   var ov = smCarbOv(date);
   var tail = '共 ' + (Math.round(_smCalcCarbs * 10) / 10) + 'g' + (ov != null ? '，總碳水手動指定' : '');
@@ -15443,7 +15463,7 @@ function _attachCalc(rec, prev, periodId) {
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
 var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.87.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.88.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';

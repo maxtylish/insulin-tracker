@@ -86,6 +86,14 @@ Deno.serve(async (req) => {
 
     const errors: string[] = [];
     for (const t of toPut) {
+      // NS v3 refuses to change eventType on an existing document (HTTP 400), e.g. a correction
+      // row first saved with only a BG ("BG Check") and later given a dose ("Correction Bolus").
+      // Delete the old document first so the PUT recreates it with the new type.
+      const prev = byId.get(t.identifier);
+      if (prev && prev.eventType !== t.eventType) {
+        const d = await nsFetch(NS_URL, jwt, `/api/v3/treatments/${encodeURIComponent(t.identifier)}?permanent=true`, { method: "DELETE" });
+        if (!d.ok && d.status !== 404) { errors.push(`DELETE(type change) ${t.identifier}: HTTP ${d.status}`); continue; }
+      }
       const r = await nsFetch(NS_URL, jwt, `/api/v3/treatments/${encodeURIComponent(t.identifier)}`, {
         method: "PUT", body: JSON.stringify(t),
       });
