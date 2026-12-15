@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.min.js"></script>
   <style>
     :root {
       --bg: #fdf6f0;       --card: #ffffff;
@@ -3588,7 +3588,7 @@ label .bgtp-btn{height:24px;min-width:32px;margin-left:6px;font-size:.92rem;padd
   <div class="header-right">
     <div id="headerDate">--</div>
     <div id="header-version"></div>
-    <div style="display:flex;align-items:center;gap:2px;"><span id="userDot" class="user-dot user-dot-dad"></span><div id="syncBadge" class="sync-badge sync-busy" style="display:inline-block;">⏳ 初始化</div></div>
+    <div style="display:flex;align-items:center;gap:2px;"><span id="userDot" class="user-dot user-dot-dad"></span><div id="syncBadge" class="sync-badge sync-busy" style="display:inline-block;cursor:pointer;" onclick="_askDeviceName(true)">⏳ 初始化</div></div>
   </div>
 </header>
 
@@ -4445,6 +4445,19 @@ alter table user_todos enable row level security;
 
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
+
+      <!-- v2.91.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.91.0</span>
+          <span class="cl-date">2026-12-15</span>
+          <span class="cl-tag">資料安全</span>
+        </div>
+        <ul class="cl-list">
+          <li>【同步】修正手機把 App 放到背景再切回來後，上傳會卡住、一筆都送不出去的問題（畫面不會顯示錯誤）；每次上傳最多等 20 秒，卡住就留到之後自動補傳</li>
+          <li>【裝置名稱】每支手機可以取名（例如太太手機、青玥手機），每次寫入都會記下是哪支裝置。第一次打開會詢問，之後點右上角同步標籤可改名</li>
+        </ul>
+      </div>
 
       <!-- v2.90.0 -->
       <div class="cl-entry">
@@ -7565,12 +7578,35 @@ function setSyncBadge(msg, cls) {
 const DEFAULT_SB_URL = 'https://nbslellpcqsqbsdjkiqa.supabase.co';
 const DEFAULT_SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im5ic2xlbGxwY3FzcWJzZGpraXFhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgzMjgyMzAsImV4cCI6MjA5MzkwNDIzMH0.QpAP8Mdsi69R6zo8ruBXsQmJ7D2wfFJdYWXSlcv1Ya4';
 
+function _fetchWithTimeout(input, init) {
+  init = init || {};
+  if (typeof AbortController === 'undefined' || init.signal) return fetch(input, init);
+  var ctl = new AbortController();
+  var t = setTimeout(function () { ctl.abort(); }, 20000);
+  var opts = Object.assign({}, init, { signal: ctl.signal });
+  return fetch(input, opts).finally(function () { clearTimeout(t); });
+}
+
 function initSupabase() {
   const url = localStorage.getItem('sb_url') || getCookie('sb_url') || DEFAULT_SB_URL;
   const key = localStorage.getItem('sb_key') || getCookie('sb_key') || DEFAULT_SB_KEY;
   if (url && key && window.supabase) {
     try {
-      sbClient = window.supabase.createClient(url, key);
+      /* v2.91.0：
+         - 本 App 不登入，只用公開 anon key。supabase-js 預設仍會在「每一個請求前」
+           透過 navigator.locks 取 auth session；手機把 App 丟到背景凍結時若剛好持有這把鎖，
+           回到前景後所有請求會卡死在瀏覽器裡、一個都送不出去（伺服器完全看不到），
+           畫面上卻沒有任何錯誤 —— 12/12 起三餐沒上傳的現象與此吻合。關掉 session 與鎖。
+         - 每個請求加 20 秒逾時：卡住就當失敗，留在待上傳清單，之後自動補傳。 */
+      sbClient = window.supabase.createClient(url, key, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+          lock: function (name, acquireTimeout, fn) { return fn(); }
+        },
+        global: { fetch: _fetchWithTimeout }
+      });
       // Persist in both localStorage and cookie so Android doesn't forget
       localStorage.setItem('sb_url', url);
       localStorage.setItem('sb_key', key);
@@ -7704,6 +7740,8 @@ async function loadFromCloud() {
     await loadTodosFromCloud();  // also sync todos
     setSyncBadge('☁️ 已同步', 'sync-ok');
     _flushDirty();   // v2.90.0 補傳待上傳的日期
+    _showDeviceName();
+    if (!_deviceName()) setTimeout(function () { _askDeviceName(false); }, 800);   // v2.91.0
   } catch(e) {
     setSyncBadge('⚠️ 同步失敗', 'sync-err');
   }
@@ -7723,6 +7761,27 @@ async function loadFromCloud() {
 
    ⚠️ 這是純備份路徑，失敗絕對不能影響主要儲存流程：
       不 await、不 throw、所有錯誤吞掉只留 console.warn。 */
+/* v2.91.0 裝置名稱：每支手機自己取名（太太手機／青玥手機／電腦），
+   寫進每一筆變更歷史，之後查問題時一眼看出是哪支手機寫的。點右上角同步標籤可改名。 */
+function _deviceName() {
+  try { return localStorage.getItem('insulin_device_name') || ''; } catch (e) { return ''; }
+}
+function _askDeviceName(force) {
+  var cur = _deviceName();
+  if (cur && !force) return;
+  var v = prompt('這支裝置是誰的？請取個名字（例如：太太手機、青玥手機、電腦）\n之後點右上角的同步標籤可以改名。', cur || '');
+  if (v === null) return;
+  v = String(v).trim().slice(0, 20);
+  if (!v) return;
+  try { localStorage.setItem('insulin_device_name', v); } catch (e) {}
+  _showDeviceName();
+  showToast('✅ 這支裝置的名稱：' + v);
+}
+function _showDeviceName() {
+  var el = document.getElementById('syncBadge');
+  if (el) el.title = '這支裝置：' + (_deviceName() || '（未命名）') + '（點我改名）';
+}
+
 function _deviceId() {
   try {
     var id = localStorage.getItem('insulin_device_id');
@@ -7742,6 +7801,7 @@ function _snapshotHistory(date, data) {
       date:        date,
       data:        data,
       device_id:   _deviceId(),
+      device_name: _deviceName() || null,
       app_version: (typeof APP_VERSION !== 'undefined') ? APP_VERSION : ''
     });
     if (q && typeof q.then === 'function') {
@@ -15692,7 +15752,7 @@ var _pendingSyncs = []; // （v2.90.0 起不再使用：改為 localStorage 的�
 document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') _flushDirty(); });
 window.addEventListener('online', function() { _flushDirty(); });
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.90.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.91.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
