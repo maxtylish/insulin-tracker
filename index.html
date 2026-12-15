@@ -601,6 +601,19 @@
 .corr-sugg-stale .corr-fill-btn{opacity:.4;pointer-events:none;}
     .bg-trend{margin-left:5px;font-size:.92rem;font-weight:800;color:#0369a1;vertical-align:middle;}
 .corr-trend{margin-left:4px;font-size:.9rem;font-weight:800;color:#0369a1;}
+/* v2.89.0 手動選擇 CGM 趨勢 */
+.bgtp-btn{margin-left:4px;min-width:36px;height:32px;padding:0 6px;border:1.5px dashed #7dd3fc;border-radius:8px;background:#f0f9ff;color:#0369a1;font-weight:800;font-size:1rem;line-height:1;cursor:pointer;flex:0 0 auto;vertical-align:middle;}
+.bgtp-btn.bgtp-set{border-style:solid;border-color:#0ea5e9;background:#e0f2fe;}
+.bgtp-btn .bgtp-ph{font-size:.72rem;font-weight:600;}
+label .bgtp-btn{height:24px;min-width:32px;margin-left:6px;font-size:.92rem;padding:0 5px;}
+.bgtp-pop{position:fixed;z-index:10050;background:#fff;border:1px solid #cbd5e1;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.2);padding:8px;display:grid;grid-template-columns:repeat(4,58px);gap:6px;}
+.bgtp-pop button{height:46px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc;color:#0f172a;font-size:1.2rem;font-weight:800;line-height:1.05;cursor:pointer;}
+.bgtp-pop button small{display:block;font-size:.66rem;font-weight:600;color:#64748b;}
+.bgtp-pop button.on{background:#0ea5e9;border-color:#0ea5e9;color:#fff;}
+.bgtp-pop button.on small{color:#e0f2fe;}
+.bgtp-pop .bgtp-clear{grid-column:span 4;height:32px;font-size:.82rem;font-weight:600;color:#64748b;}
+[id$="-bg-badge"] .bg-trend{display:none;}
+.field-input-wrap:has(.bgtp-btn) .corr-trend{display:none;}
     .cgm-fill-btn {
   position: absolute;
   right: 34px;
@@ -4433,6 +4446,35 @@ alter table user_todos enable row level security;
     <!-- 版本列表 -->
     <div id="cl-page-container" style="display:flex;flex-direction:column;gap:0;">
 
+      <!-- v2.90.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.90.0</span>
+          <span class="cl-date">2026-12-15</span>
+          <span class="cl-tag">資料安全</span>
+        </div>
+        <ul class="cl-list">
+          <li>【同步】修正 12/12 起三餐紀錄沒有上傳雲端的問題：按儲存後立刻鎖螢幕或切走，上傳會斷在半路，舊版只把待上傳資料放在記憶體，App 一關就沒了，紀錄只留在記錄的那支手機上</li>
+          <li>【同步】待上傳的日期改存在手機本機，確定上傳成功才劃掉；打開 App、切回 App、網路恢復時自動補傳</li>
+          <li>【救回】新版第一次打開時，會比對最近 45 天，把「這支手機有、雲端沒有」的紀錄自動補上傳。補傳一律先讀雲端再合併，不會蓋掉其他裝置的紀錄</li>
+          <li>【同步】上傳時確實檢查伺服器是否接受；失敗會顯示「同步失敗（稍後自動補傳）」，不再誤顯示「已同步」</li>
+        </ul>
+      </div>
+
+      <!-- v2.89.0 -->
+      <div class="cl-entry">
+        <div class="cl-header">
+          <span class="cl-version">v2.89.0</span>
+          <span class="cl-date">2026-12-14</span>
+          <span class="cl-tag">功能新增</span>
+        </div>
+        <ul class="cl-list">
+          <li>【血糖趨勢】每個手動輸入血糖的欄位（三餐、補打、補糖、點心、劑量計算機）旁邊新增「趨勢」鈕，點開選 ↑↑ 急升、↑ 上升、↗ 緩升、→ 持平、↘ 緩降、↓ 下降、↓↓ 急降，或清除</li>
+          <li>【血糖趨勢】手動選的箭頭跟著這次的讀數存進紀錄；選完再修改數字，箭頭會保留</li>
+          <li>【安全】手動選的箭頭只做紀錄，不會改變任何劑量建議（補打建議的趨勢調整仍只採用 15 分鐘內的 CGM 資料）</li>
+        </ul>
+      </div>
+
       <!-- v2.88.0 -->
       <div class="cl-entry">
         <div class="cl-header">
@@ -7617,6 +7659,7 @@ async function loadFromCloud() {
       .select('date, data')
       .eq('user_id', currentUserId);
     if (error) throw error;
+    var _cloudSig = {};   // v2.90.0 date → 雲端內容指紋
     var cloudHasVials = false;
     if (data && data.length > 0) {
       data.forEach(row => {
@@ -7638,10 +7681,21 @@ async function loadFromCloud() {
           var existing = allDataCache[row.date] || {};
           var cloudDay = row.data || {};
           allDataCache[row.date] = _mergeDayData(existing, cloudDay);
+          _cloudSig[row.date] = _daySig(cloudDay);   // v2.90.0
         }
       });
       localStorage.setItem('insulin_records', JSON.stringify(allDataCache));
     }
+    // v2.90.0：本機有、雲端沒有的內容（之前上傳斷掉而留在這支手機的紀錄）→ 標記待上傳
+    try {
+      var _cut = new Date(Date.now() - 45 * 86400000);
+      var _cutStr = _cut.getFullYear() + '-' + String(_cut.getMonth() + 1).padStart(2, '0') + '-' + String(_cut.getDate()).padStart(2, '0');
+      Object.keys(allDataCache).forEach(function(d) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < _cutStr) return;
+        var ls = _daySig(allDataCache[d]);
+        if (ls && ls !== (_cloudSig[d] || '')) _markDirty(d);
+      });
+    } catch (e) { console.warn('[reconcile]', e); }
     if (!cloudHasVials) {
       // First-time sync: push existing local vials up to cloud
       var localVials = JSON.parse(localStorage.getItem('insulin_vials') || '[]');
@@ -7649,6 +7703,7 @@ async function loadFromCloud() {
     }
     await loadTodosFromCloud();  // also sync todos
     setSyncBadge('☁️ 已同步', 'sync-ok');
+    _flushDirty();   // v2.90.0 補傳待上傳的日期
   } catch(e) {
     setSyncBadge('⚠️ 同步失敗', 'sync-err');
   }
@@ -7697,7 +7752,48 @@ function _snapshotHistory(date, data) {
   } catch (e) { console.warn('[history]', e); }
 }
 
-async function syncDayToCloud(date, dayData) {
+/* ── v2.90.0 待上傳清單（持久化）─────────────────────────────────────
+   2026-12-12～12-15 三餐紀錄沒有上傳：按下儲存後要「讀雲端→上傳」兩次往返，
+   手機若立刻鎖螢幕／切走，頁面被凍結，上傳斷在半路（伺服器只收到 preflight，沒收到 POST）。
+   舊版失敗時只放進記憶體的 _pendingSyncs，App 一關就消失；而 loadFromCloud() 只會
+   把雲端拉下來合併，從不把「本機有、雲端沒有」的資料推回去 → 紀錄永遠只留在那支手機。
+   修法：存檔先在 localStorage 記下「這天待上傳」，確定上傳成功才劃掉；
+   開 App／切回前景／網路恢復時，一律經 syncDayToCloud()（先讀雲端再合併）補傳。 */
+var DIRTY_KEY = 'insulin_unsynced';
+function _dirtyGet() { try { return JSON.parse(localStorage.getItem(DIRTY_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function _dirtySet(m) { try { localStorage.setItem(DIRTY_KEY, JSON.stringify(m)); } catch (e) {} }
+function _markDirty(date) { var m = _dirtyGet(), t = Date.now(); m[date] = t; _dirtySet(m); return t; }
+function _clearDirty(date, stamp) { var m = _dirtyGet(); if (m[date] && m[date] <= stamp) { delete m[date]; _dirtySet(m); } }
+var _flushingDirty = false;
+async function _flushDirty() {
+  if (_flushingDirty || !sbClient || !currentUserId) return;
+  _flushingDirty = true;
+  try {
+    var m = _dirtyGet();
+    var dates = Object.keys(m).sort();
+    for (var i = 0; i < dates.length; i++) {
+      var d = dates[i], day = getAllData()[d];
+      if (!day) { _clearDirty(d, m[d]); continue; }
+      await syncDayToCloud(d, day, true);
+    }
+  } finally { _flushingDirty = false; }
+}
+// 一天的「內容指紋」：有資料的時段（時間｜血糖｜劑量）＋各列。用來判斷本機是否有雲端沒有的內容
+function _daySig(d) {
+  if (!d || typeof d !== 'object') return '';
+  var parts = [];
+  ['morning', 'noon', 'evening', 'bedtime'].forEach(function(k) {
+    var p = d[k];
+    if (p && _periodHasData(p)) parts.push(k + ':' + (p.time || '') + '|' + (p.bg || '') + '|' + (p.insulin || ''));
+  });
+  ROW_ARRAY_KEYS.forEach(function(k) {
+    (Array.isArray(d[k]) ? d[k] : []).forEach(function(r) { parts.push(k + ':' + _rowKey(r)); });
+  });
+  return parts.sort().join('#');
+}
+
+async function syncDayToCloud(date, dayData, _fromFlush) {
+  var _dirtyStamp = _markDirty(date);   // v2.90.0：先記下待上傳，成功才劃掉
   if (!sbClient || !currentUserId) return;
   try {
     // v2.69.0: upsert 是「整天覆蓋」。若本機快取比雲端舊（另一台裝置剛寫入、
@@ -7713,40 +7809,23 @@ async function syncDayToCloud(date, dayData) {
         setAllData(_allNow);
       }
     } catch(_e1) { _outgoing = dayData; }
-    await sbClient.from('insulin_records').upsert({
+    var _up = await sbClient.from('insulin_records').upsert({
       user_id: currentUserId,
       date: date,
       data: _outgoing,
       updated_at: new Date().toISOString()
     }, { onConflict: 'user_id,date' });
+    // v2.90.0：supabase-js 失敗時不會丟例外，要自己看 error（舊版失敗也顯示「已同步」）
+    if (_up && _up.error) throw _up.error;
+    _clearDirty(date, _dirtyStamp);
     _snapshotHistory(date, _outgoing);   // v2.76.0 留一份改不掉的快照
     setSyncBadge('☁️ 已同步', 'sync-ok');
-    // Flush pending syncs on successful connection
-    if (_pendingSyncs.length) {
-      var queue = _pendingSyncs.splice(0);
-      for (var _pi = 0; _pi < queue.length; _pi++) {
-        try {
-          await sbClient.from('insulin_records').upsert({
-            user_id: currentUserId,
-            date:    queue[_pi].date,
-            data:    queue[_pi].data,
-            updated_at: queue[_pi].ts
-          }, { onConflict: 'user_id,date' });
-          _snapshotHistory(queue[_pi].date, queue[_pi].data);   // v2.76.0
-        } catch(e2) {
-          _pendingSyncs.push(queue[_pi]); // re-queue if still failing
-        }
-      }
-    }
+    // v2.90.0：順便補傳其他待上傳的日期（一律經本函式先讀雲端再合併；
+    // 舊版的 _pendingSyncs 佇列直接整天覆蓋、不合併，已移除）
+    if (!_fromFlush) _flushDirty();
   } catch(e) {
-    setSyncBadge('⚠️ 同步失敗', 'sync-err');
-    // Queue for retry — deduplicate by date
-    var _pIdx = _pendingSyncs.findIndex(function(p){ return p.date === date; });
-    if (_pIdx >= 0) {
-      _pendingSyncs[_pIdx] = { date: date, data: dayData, ts: new Date().toISOString() };
-    } else {
-      _pendingSyncs.push({ date: date, data: dayData, ts: new Date().toISOString() });
-    }
+    setSyncBadge('⚠️ 同步失敗（稍後自動補傳）', 'sync-err');
+    // 待上傳記錄保留在 localStorage，App 重開／切回前景／網路恢復時自動補傳
   }
 }
 
@@ -9917,7 +9996,9 @@ function bgTrendSet(el, entry) {
   var a = bgTrendArrow(entry);
   if (a) { el.dataset.trend = a; el.dataset.trendFor = String(el.value); }
   else   { delete el.dataset.trend; delete el.dataset.trendFor; }
+  delete el.dataset.trendManual;   // v2.89.0：CGM 帶入的箭頭跟著數字走
   bgTrendRefreshBadge(el);
+  _bgtpSync(el);
 }
 function bgTrendGet(el) {
   if (!el || !el.dataset) return '';
@@ -9927,7 +10008,143 @@ function bgTrendRestore(el, bg, trend) {
   if (!el || !el.dataset) return;
   if (trend) { el.dataset.trend = trend; el.dataset.trendFor = String(bg == null ? '' : bg); }
   else       { delete el.dataset.trend; delete el.dataset.trendFor; }
+  delete el.dataset.trendManual;
+  _bgtpSync(el);
 }
+
+/* ── v2.89.0 手動選擇 CGM 趨勢 ─────────────────────────────────────────
+   「甜蜜守護」手錶的讀數只能手動輸入，App 拿不到趨勢。每個手動輸入血糖的欄位旁
+   自動加一顆趨勢鈕，點開選 ↑↑ ↑ ↗ → ↘ ↓ ↓↓（或清除）。
+   存放位置沿用 v2.82.0：
+   - 餐段血糖、計算機血糖：欄位的 data-trend（存檔時寫進 period.trend）
+   - 補打／補糖／點心列：該列的隱藏欄位 data-field="trend"（collect 時一起收走）
+   手動選的箭頭跟著這次的讀數：選完再改數字，箭頭保留（CGM 自動帶入的仍是改數字就失效）。
+   ⚠️ 只記錄、不參與任何劑量計算（補打建議的趨勢調整仍只用新鮮 CGM 資料）。 */
+var BGTP_ARROWS = [['↑↑','急升'],['↑','上升'],['↗','緩升'],['→','持平'],['↘','緩降'],['↓','下降'],['↓↓','急降']];
+var BGTP_SEL = '[id$="-bg"], #calc-bg, .suppl-val[data-field="bg"], .snack-val[data-field="bg"]';
+function _bgtpKind(el) {
+  if (!el || el.tagName !== 'INPUT') return null;
+  if (el.id === 'calc-bg') return 'field';
+  if (el.id && /-bg$/.test(el.id) && document.getElementById(el.id + '-badge')) return 'field';
+  if (el.classList.contains('suppl-val') && el.dataset.field === 'bg') return 'row';
+  if (el.classList.contains('snack-val') && el.dataset.field === 'bg') return 'row';
+  return null;
+}
+function _bgtpRowHidden(el, create) {
+  var row = el.closest('.suppl-row, .snack-row, [id^="carbs-row-"], [id^="corrections-row-"]') || el.parentElement;
+  if (!row) return null;
+  var cls = el.classList.contains('snack-val') ? 'snack-val' : 'suppl-val';
+  var hid = row.querySelector('input.' + cls + '[data-field="trend"]');
+  if (!hid && create) {
+    hid = document.createElement('input');
+    hid.type = 'hidden'; hid.className = cls;
+    hid.dataset.idx = el.dataset.idx; hid.dataset.field = 'trend'; hid.value = '';
+    row.appendChild(hid);
+  }
+  return hid;
+}
+function _bgtpGet(el) {
+  var k = _bgtpKind(el);
+  if (k === 'field') return bgTrendGet(el);
+  if (k === 'row') { var h = _bgtpRowHidden(el, false); return h ? h.value : ''; }
+  return '';
+}
+// 有「標籤＋輸入框包裝」的欄位（餐段、補打）：按鈕放在標籤旁，避免擠壓輸入框
+// （輸入框右側的 📡 與 mg/dL 是絕對定位，輸入框變窄會蓋住數字）；其他欄位放在輸入框後面
+function _bgtpPlace(el, btn) {
+  var wrap = el.closest('.field-input-wrap');
+  var lbl = wrap && wrap.parentElement ? wrap.parentElement.querySelector(':scope > label') : null;
+  if (lbl) lbl.appendChild(btn);
+  else if (wrap) wrap.insertAdjacentElement('afterend', btn);
+  else el.insertAdjacentElement('afterend', btn);
+}
+function _bgtpSync(el) {
+  if (!el) return;
+  var btn = el._bgtpBtn;
+  if (!btn || !btn.isConnected) return;
+  var a = _bgtpGet(el);
+  btn.innerHTML = a ? a : '<span class="bgtp-ph">趨勢</span>';
+  btn.classList.toggle('bgtp-set', !!a);
+  btn.title = a ? 'CGM 趨勢：' + a + '（點一下修改）' : '選擇 CGM 趨勢箭頭';
+}
+function _bgtpSetManual(el, a) {
+  var k = _bgtpKind(el);
+  if (k === 'field') {
+    bgTrendRestore(el, el.value, a);           // 會清掉 trendManual
+    if (a) el.dataset.trendManual = '1';
+    bgTrendRefreshBadge(el);
+  } else if (k === 'row') {
+    var h = _bgtpRowHidden(el, true);
+    if (h) h.value = a || '';
+    var sp = el.parentElement && el.parentElement.querySelector('.corr-trend');
+    if (sp && !a) sp.remove(); else if (sp) sp.textContent = a;
+  }
+  _bgtpSync(el);
+}
+function _bgtpClose() {
+  var p = document.getElementById('bgtp-pop');
+  if (p) p.remove();
+}
+function _bgtpOpen(btn) {
+  var el = btn._bgtpEl;
+  if (!el || !el.isConnected || !_bgtpKind(el)) return;
+  var cur = _bgtpGet(el);
+  _bgtpClose();
+  var pop = document.createElement('div');
+  pop.id = 'bgtp-pop'; pop.className = 'bgtp-pop';
+  pop.innerHTML = BGTP_ARROWS.map(function(x) {
+    return '<button type="button" data-a="' + x[0] + '"' + (x[0] === cur ? ' class="on"' : '') + '>' + x[0] + '<small>' + x[1] + '</small></button>';
+  }).join('') + '<button type="button" class="bgtp-clear" data-a="">清除趨勢</button>';
+  document.body.appendChild(pop);
+  var r = btn.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight;
+  var left = Math.min(Math.max(8, r.right - pw), window.innerWidth - pw - 8);
+  var top = (r.bottom + ph + 8 < window.innerHeight) ? r.bottom + 6 : Math.max(8, r.top - ph - 6);
+  pop.style.left = left + 'px'; pop.style.top = top + 'px';
+  pop.addEventListener('click', function(ev) {
+    var b = ev.target.closest('button[data-a]');
+    if (!b) return;
+    ev.stopPropagation();
+    _bgtpSetManual(el, b.dataset.a);
+    _bgtpClose();
+  });
+}
+function bgtpEnhance(root) {
+  (root || document).querySelectorAll(BGTP_SEL).forEach(function(el) {
+    if (!_bgtpKind(el)) return;
+    if (!(el._bgtpBtn && el._bgtpBtn.isConnected)) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'bgtp-btn';
+      btn._bgtpEl = el; el._bgtpBtn = btn;
+      _bgtpPlace(el, btn);
+    }
+    _bgtpSync(el);
+  });
+}
+(function() {
+  // 點趨勢鈕開選單；點其他地方關閉
+  document.addEventListener('click', function(ev) {
+    var b = ev.target.closest && ev.target.closest('.bgtp-btn');
+    if (b) { ev.preventDefault(); _bgtpOpen(b); return; }
+    if (!(ev.target.closest && ev.target.closest('#bgtp-pop'))) _bgtpClose();
+  });
+  // 手動選的箭頭：之後修改數字仍保留（重新綁定到新數字）。capture 階段，先於欄位自己的 oninput
+  document.addEventListener('input', function(ev) {
+    var el = ev.target;
+    if (el && el.dataset && el.dataset.trendManual === '1' && el.dataset.trend) el.dataset.trendFor = String(el.value);
+    if (el && _bgtpKind(el)) _bgtpSync(el);
+  }, true);
+  // 畫面重繪（餐段卡片、補打／補糖／點心列、計算機）後自動補上趨勢鈕
+  var _bgtpQueued = false;
+  function _bgtpQueue() {
+    if (_bgtpQueued) return; _bgtpQueued = true;
+    requestAnimationFrame(function() { _bgtpQueued = false; try { bgtpEnhance(); } catch (e) { console.warn('[bgtp]', e); } });
+  }
+  function _bgtpStart() {
+    _bgtpQueue();
+    try { new MutationObserver(_bgtpQueue).observe(document.body, { childList: true, subtree: true }); } catch (e) {}
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _bgtpStart); else _bgtpStart();
+})();
 function bgTrendCopy(fromEl, toEl) {
   if (!fromEl || !toEl) return;
   bgTrendRestore(toEl, toEl.value, bgTrendGet(fromEl));
@@ -11391,6 +11608,7 @@ function renderSnackSection(sectionId, items) {
               ' value="' + (item.bg || '') + '" min="20" max="600" step="1" placeholder="--"' +
               ' oninput="calcSnackDose(\'' + sectionId + '\',' + idx + ')"' +
               ' style="width:100%;border:1.5px solid var(--border);border-radius:8px;padding:8px 8px;font-size:0.95rem;font-weight:700;outline:none;background:white;transition:border-color 0.2s" />' +
+            '<input type="hidden" class="snack-val" data-idx="' + idx + '" data-field="trend" value="' + (item.trend || '') + '" />' +   // v2.89.0
           '</div>' +
           '<div class="snack-field">' +
             '<label>時間</label>' +
@@ -12164,6 +12382,7 @@ function corrSetTrend(idx, entry) {
   } else if (span) {
     span.remove();
   }
+  _bgtpSync(row.querySelector('[data-field="bg"]'));   // v2.89.0
 }
 
 var _supplActiveTab = 'corrections';
@@ -12436,6 +12655,7 @@ function renderSupplList(type, items) {
           + ' style="width:54px" value="' + (item.bg || '') + '"'
           + ' min="20" max="600" step="1" placeholder="--"'
           + ' onfocus="autoFillCarbBG(\'' + rowId + '\')" />'
+          + '<input type="hidden" class="suppl-val" data-idx="' + idx + '" data-field="trend" value="' + (item.trend || '') + '" />'   // v2.89.0
           + '<span class="carb-sep">mg</span>'
           + '<button type="button" class="time-step-btn time-step-btn-sm" onclick="stepTimeInput(this,-1)" aria-label="時間往前1分鐘">‹</button>'
           + '<input type="text" data-idx="' + idx + '" data-field="time" class="suppl-val time-input"'
@@ -13505,6 +13725,7 @@ function openCalcModal(periodId) {
     const bgVal = document.getElementById(periodId + '-bg').value;
     if (bgVal) {
       document.getElementById('calc-bg').value = bgVal;
+      bgTrendCopy(document.getElementById(periodId + '-bg'), document.getElementById('calc-bg'));   // v2.89.0
     } else if (cgmFresh()) {
       // 自動帶入 CGM 即時血糖（v2.77.0：只帶 15 分鐘內的新讀數）
       const cgmBG = Math.round(cgmFresh().sgv);
@@ -15466,9 +15687,12 @@ function _attachCalc(rec, prev, periodId) {
 
 
 var carbTimers = {}; // rowId -> { intervalId, endTime, done, doneAt } | null
-var _pendingSyncs = []; // { date, data, ts } — queued for retry after network failure
+var _pendingSyncs = []; // （v2.90.0 起不再使用：改為 localStorage 的待上傳清單，見 _flushDirty）
+// v2.90.0：切回前景、網路恢復時補傳待上傳的日期
+document.addEventListener('visibilitychange', function() { if (document.visibilityState === 'visible') _flushDirty(); });
+window.addEventListener('online', function() { _flushDirty(); });
 var _insQuickTimer = null; // { timerId, targetTs, label } — insulin onset/end countdown
-const APP_VERSION    = 'v2.88.0';  // must be before init() to avoid TDZ
+const APP_VERSION    = 'v2.90.0';  // must be before init() to avoid TDZ
 const GCAL_CLIENT_ID     = '1015693868400-1t0649hbtei4pf37iop3ubtvrbf66bf4.apps.googleusercontent.com';
 const GCAL_TOKEN_PROXY   = 'https://gcal-token-proxy.maxtylish.workers.dev';
 const GCAL_REDIRECT  = 'https://maxtylish.github.io/insulin-tracker/';
